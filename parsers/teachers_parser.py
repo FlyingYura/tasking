@@ -2,7 +2,7 @@
 import re
 
 from parsers.doc_io import cleanup_temp, open_word_document
-from parsers.students_parser import INSTITUTION_KEYWORDS
+from parsers.students_parser import INSTITUTION_KEYWORDS, NAME_DASH, normalize_name_dashes
 
 STOP = (
     "список викладач",
@@ -15,47 +15,60 @@ STOP = (
 )
 
 
-def _looks_like_full_name_relaxed(text):
-    text = re.sub(r"\s+", " ", text.strip())
+_ROLE_HINTS = (
+    "викладач", "педагог", "вчител", "методист", "куратор", "майстер",
+    "завідувач", "директор", "сумісн", "ставка", "годин", "посада",
+)
+_NAME_WORD = re.compile(r"^[А-ЯІЇЄҐа-яіїєґ'’\-]+$")
 
+
+def _looks_like_full_name_relaxed(text):
+    text = normalize_name_dashes(text)
+    text = re.sub(r"\s+", " ", text.strip())
     text = re.sub(r"\.$", "", text)
     words = text.split()
     if len(words) < 2 or len(words) > 3:
         return False
-
-
-    ukr_pattern = re.compile(r"^[А-ЯІЇЄҐа-яіїєґ'’\-]+$")
-    if not all(ukr_pattern.match(word) for word in words):
+    if not all(_NAME_WORD.match(word) for word in words):
         return False
-
-
     if any(len(word) < 2 for word in words):
         return False
-
     return True
+
+
+def _capitalize_token(token):
+    chunks = token.replace("’", "'").split("-")
+    fixed = []
+    for chunk in chunks:
+        if not chunk:
+            continue
+        fixed.append(chunk[0].upper() + chunk[1:].lower())
+    return "-".join(fixed)
 
 
 def _normalize_name(text):
     if not text:
         return text
-
-
+    text = normalize_name_dashes(text)
     text = re.sub(r"\.$", "", text.strip())
+    return " ".join(_capitalize_token(word) for word in text.split())
 
-    def capitalize_word(word):
-        if not word:
-            return word
 
-        if "'" in word or "’" in word:
-            parts = re.split(r"(['’])", word)
-            return "".join([parts[0].capitalize() if parts[0] else "",
-                           parts[1] if len(parts) > 1 else "",
-                           parts[2].capitalize() if len(parts) > 2 else ""])
-        return word.capitalize()
+def _join_double_name(candidate):
+    """Не відрізає другу половину імені, якщо дефіс у документі з пробілами.
 
-    words = text.split()
-    normalized = " ".join(capitalize_word(word) for word in words)
-    return normalized
+    «Марта - Марія Андріївна» лишається ім'ям, а «Анна - викладач» —
+    як і раніше обрізається до ПІБ перед посадою.
+    """
+    for dash in re.finditer(rf"\s*{NAME_DASH}\s*", candidate):
+        suffix = candidate[dash.end():].strip()
+        if suffix.lower().startswith(_ROLE_HINTS) or (
+            dash.group().startswith(" ") and len(suffix.split()) > 2
+            and not re.search(NAME_DASH, suffix)
+        ):
+            candidate = candidate[:dash.start()].strip()
+            break
+    return normalize_name_dashes(candidate)
 
 
 def parse_teachers_list(file_path):
@@ -68,15 +81,12 @@ def parse_teachers_list(file_path):
             text = re.sub(r"\s+", " ", (text or "").strip())
             if not text:
                 return
-            lower = text.lower()
+            candidate = _join_double_name(re.sub(r"^\d+[.)\s]+", "", text).strip())
+            lower = candidate.lower()
             if any(s in lower for s in STOP):
                 return
             if any(kw in lower for kw in INSTITUTION_KEYWORDS):
                 return
-
-            candidate = re.sub(r"^\d+[.)\s]+", "", text).strip()
-
-            candidate = re.split(r"\s+[–-]\s+", candidate)[0].strip()
 
             if not _looks_like_full_name_relaxed(candidate):
                 return

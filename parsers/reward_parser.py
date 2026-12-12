@@ -3,6 +3,7 @@ import os
 import re
 
 from parsers.doc_io import cleanup_temp, open_word_document
+from parsers.students_parser import _NAME_PART
 
 DEFAULT_POINTS_LEVELS = [
     {"keywords": ["міжнародн"], "label": "Міжнародний", "points": 3},
@@ -45,7 +46,7 @@ ADMIN_EXCLUSIONS = [
 TEACHER_HINTS = ("викладач", "педагог", "вчител", "методист")
 
 _NAME_GROUP = re.compile(
-    r"([А-ЯІЇЄҐ][а-яіїєґ'’\-]+\s+[А-ЯІЇЄҐ][а-яіїєґ'’\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’\-]+)?)"
+    rf"({_NAME_PART}(?:\s+{_NAME_PART}){{1,2}})"
     r"\s*[–-]\s*група\s*([А-ЯІЇЄҐA-Z]{2,4}\s*[-–]\s*\d{2})",
     re.IGNORECASE,
 )

@@ -18,16 +18,39 @@ INSTITUTION_KEYWORDS = [
 ]
 
 
+# Частина ПІБ: слово з великої літери, всередині може бути апостроф
+# і подвійне ім'я/прізвище (Анна-Анастасія, Сербін-Пантелєєв).
+# Друга половина після дефіса теж часто з великої літери.
+_NAME_PART = (
+    r"[А-ЯІЇЄҐ][а-яіїєґ'’]*"
+    r"(?:['’][А-ЯІЇЄҐа-яіїєґ][а-яіїєґ'’]*)*"
+    r"(?:[-‐‑‒–—−][А-ЯІЇЄҐа-яіїєґ][а-яіїєґ'’]*(?:['’][А-ЯІЇЄҐа-яіїєґ][а-яіїєґ'’]*)*)*"
+)
 _FULL_NAME_PATTERN = re.compile(
-    r"^[А-ЯІЇЄҐ][а-яіїєґ'’\-]+(?:\s+[А-ЯІЇЄҐ][а-яіїєґ'’\-]+){1,2}$"
+    rf"^{_NAME_PART}(?:\s+{_NAME_PART}){{1,2}}$"
 )
 
 
+NAME_DASH = r"[-‐‑‒–—−]"
+
+
+def normalize_name_dashes(text):
+    return re.sub(
+        rf"(?<=[А-ЯІЇЄҐа-яіїєґ'’])\s*{NAME_DASH}\s*(?=[А-ЯІЇЄҐа-яіїєґ])",
+        "-",
+        text.replace("\u00ad", ""),
+    )
+
+
+def _prepare_name_candidate(text):
+    """Прибирає службові позначки й зводить дефіси подвійного імені до одного вигляду."""
+    text = re.sub(r"\s*25\+\s*", " ", text)
+    text = re.sub(r"^\d+[.)\s]+", "", text).strip()
+    return " ".join(normalize_name_dashes(text).split())
+
+
 def _looks_like_full_name(text):
-    stripped = re.sub(r"\s*25\+\s*", " ", text)
-    stripped = re.sub(r"^\d+[.\s]+", "", stripped).strip()
-    stripped = " ".join(stripped.split())
-    return bool(_FULL_NAME_PATTERN.match(stripped))
+    return bool(_FULL_NAME_PATTERN.match(_prepare_name_candidate(text)))
 
 
 def _convert_doc_to_docx(file_path):
@@ -137,9 +160,7 @@ def parse_students_tables(file_path, stop_phrases=None):
         if not full_name:
             return
 
-        full_name_clean = re.sub(r"\s*25\+\s*", " ", full_name)
-        full_name_clean = re.sub(r"^\d+[.\s]+", "", full_name_clean).strip()
-        full_name_clean = " ".join(full_name_clean.split())
+        full_name_clean = _prepare_name_candidate(full_name)
 
         if any(phrase in full_name_clean.lower() for phrase in stop_phrases):
             return
